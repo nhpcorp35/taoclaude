@@ -21,6 +21,11 @@ import { createAlphaChaser } from './alphachaser.js';
 const app = express();
 app.use(cors());
 
+// Safety net: a stray chain-RPC rejection must not take the whole server
+// down (Node exits on unhandled rejections by default).
+process.on('unhandledRejection', (e) => console.error('Unhandled rejection (kept running):', e?.message || e));
+process.on('uncaughtException', (e) => console.error('Uncaught exception (kept running):', e?.message || e));
+
 const PASSWORD = process.env.PASSWORD || '';
 const DEFAULT_COLDKEY = process.env.DEFAULT_COLDKEY || '';
 const BITTENSOR_ENDPOINT = process.env.BITTENSOR_WS_URL || 'wss://entrypoint-finney.opentensor.ai:443';
@@ -49,10 +54,13 @@ let cachedApi = null;
 async function getApi(forceFresh = false) {
   if (!forceFresh && cachedApi && cachedApi.isConnected) return cachedApi;
   if (cachedApi) {
-    // Don't leak the old connection — a stale one after a runtime
-    // upgrade is exactly what caused this bug in the first place.
-    try { await cachedApi.disconnect(); } catch { /* already gone */ }
+    // Retire the stale connection, but don't close it immediately: other
+    // requests may still have queries in flight on it, and closing it
+    // under them rejects those queries (code 1000) and crashed the process
+    // after the 2026-10-05 runtime upgrade. Close it once they've drained.
+    const old = cachedApi;
     cachedApi = null;
+    setTimeout(() => { old.disconnect().catch(() => {}); }, 60 * 1000);
   }
   const provider = new WsProvider(BITTENSOR_ENDPOINT);
   cachedApi = await ApiPromise.create({ provider, noInitWarn: true });

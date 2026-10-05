@@ -29,7 +29,12 @@ const rao = (v) => Number(String(v).replace(/,/g, '')) / 1e9;
 let archive = null;
 async function getArchive(forceFresh = false) {
   if (!forceFresh && archive && archive.isConnected) return archive;
-  if (archive) { try { await archive.disconnect(); } catch { /* gone */ } }
+  if (archive) {
+    // Same as server.js getApi: let in-flight queries drain before closing.
+    const old = archive;
+    archive = null;
+    setTimeout(() => { old.disconnect().catch(() => {}); }, 60 * 1000);
+  }
   archive = await ApiPromise.create({ provider: new WsProvider(ARCHIVE), noInitWarn: true });
   return archive;
 }
