@@ -17,6 +17,7 @@ import fs from 'fs';
 import path from 'path';
 import { ApiPromise, WsProvider } from '@polkadot/api';
 import { createAlphaChaser } from './alphachaser.js';
+import { installAuth } from './auth.js';
 
 const app = express();
 app.use(cors());
@@ -26,22 +27,13 @@ app.use(cors());
 process.on('unhandledRejection', (e) => console.error('Unhandled rejection (kept running):', e?.message || e));
 process.on('uncaughtException', (e) => console.error('Uncaught exception (kept running):', e?.message || e));
 
-const PASSWORD = process.env.PASSWORD || '';
 const DEFAULT_COLDKEY = process.env.DEFAULT_COLDKEY || '';
 const BITTENSOR_ENDPOINT = process.env.BITTENSOR_WS_URL || 'wss://entrypoint-finney.opentensor.ai:443';
 const TAO_ADDRESS_RE = /^5[1-9A-HJ-NP-Za-km-z]{46,50}$/;
 
-app.use((req, res, next) => {
-  if (!PASSWORD) return next();
-  const auth = req.headers.authorization || '';
-  if (auth.startsWith('Basic ')) {
-    const decoded = Buffer.from(auth.slice(6), 'base64').toString();
-    const pw = decoded.split(':')[1];
-    if (pw === PASSWORD) return next();
-  }
-  res.set('WWW-Authenticate', 'Basic realm="tao tracker"');
-  return res.status(401).send('Unauthorized');
-});
+// HTML /login + 30-day signed cookie for browsers; Basic Auth (password-only)
+// still works for API scripts. Auth is disabled when PASSWORD is unset.
+installAuth(app);
 
 const taoAmount = (value) => Number(value || 0) / 1e9;
 const bytesText = (value) => {
